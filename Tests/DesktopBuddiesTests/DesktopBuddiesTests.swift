@@ -4,7 +4,7 @@ import CoreGraphics
 import SwiftUI
 @testable import DesktopBuddies
 
-@Suite("Desktop Buddies Tests")
+@Suite("Desktop Buddies Tests", .serialized)
 struct DesktopBuddiesTests {
     
     @Test("Buddy Model Codable JSON Roundtrip")
@@ -65,7 +65,7 @@ struct DesktopBuddiesTests {
         #expect(BuddyEmote.heart.symbol == "💖")
     }
     
-    @Test("Buddy Manager Interactions", .serialized)
+    @Test("Buddy Manager Interactions")
     @MainActor
     func testBuddyManagerInteractions() {
         let manager = BuddyManager.shared
@@ -104,5 +104,58 @@ struct DesktopBuddiesTests {
         // Clean up
         manager.removeBuddy(id: testBuddyId)
         #expect(!manager.buddies.contains(where: { $0.id == testBuddyId }))
+    }
+    
+    @Test("Window grows with scale so nothing is clipped")
+    func testWindowSizeScales() {
+        var buddy = Buddy(scale: 1.0)
+        #expect(buddy.windowSize == Buddy.canvasSize)
+        buddy.scale = 1.5
+        #expect(buddy.windowSize.height == (Buddy.canvasSize.height * 1.5).rounded())
+    }
+    
+    @Test("Sleeping mid-air still falls to the floor")
+    @MainActor
+    func testAirborneSleeperFalls() {
+        let manager = BuddyManager.shared
+        let id = UUID()
+        let start: CGFloat = 900
+        manager.buddies.append(Buddy(id: id, name: "Floaty", x: 200, y: start, state: .sleeping, stateTimer: 999))
+        defer { manager.removeBuddy(id: id) }
+        
+        for _ in 0..<240 { manager.step() }
+        
+        let after = manager.buddy(id: id)
+        #expect(after?.state == .sleeping)
+        #expect((after?.y ?? start) < start - 100)
+    }
+    
+    @Test("Rename trims on commit and never leaves an empty name")
+    @MainActor
+    func testRename() {
+        let manager = BuddyManager.shared
+        let id = UUID()
+        manager.buddies.append(Buddy(id: id, name: "Old"))
+        defer { manager.removeBuddy(id: id) }
+        
+        manager.rename(id: id, to: "Mr ", commit: false)
+        #expect(manager.buddy(id: id)?.name == "Mr ")
+        manager.rename(id: id, to: "  Mr Bean  ")
+        #expect(manager.buddy(id: id)?.name == "Mr Bean")
+        manager.rename(id: id, to: "   ")
+        #expect(manager.buddy(id: id)?.name == "Buddy")
+    }
+    
+    @Test("Live model exists per buddy and tracks changes")
+    @MainActor
+    func testLiveModel() {
+        let manager = BuddyManager.shared
+        let id = UUID()
+        manager.buddies.append(Buddy(id: id, bodyColorHex: "#3B82F6"))
+        #expect(manager.liveModel(for: id) != nil)
+        manager.setBodyColor(id: id, hex: "#ef4444")
+        #expect(manager.liveModel(for: id)?.buddy.bodyColorHex == "#EF4444")
+        manager.removeBuddy(id: id)
+        #expect(manager.liveModel(for: id) == nil)
     }
 }

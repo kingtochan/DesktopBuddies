@@ -23,6 +23,7 @@ public struct EmoteOverlayView: View {
             }
         }
         .frame(height: 28)
+        .animation(.spring(response: 0.35, dampingFraction: 0.6), value: emote)
     }
     
     @ViewBuilder

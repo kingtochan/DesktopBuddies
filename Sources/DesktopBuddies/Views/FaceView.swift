@@ -3,6 +3,9 @@ import AppKit
 
 /// View that renders the buddy's face — either a user-uploaded custom photo or a built-in cute cartoon face.
 public struct FaceView: View {
+    /// Number of built-in cartoon faces (see `proceduralFace`).
+    public static let cartoonFaceCount = 6
+    
     public let buddy: Buddy
     public let faceSize: CGFloat
     
@@ -61,7 +64,7 @@ public struct FaceView: View {
     
     @ViewBuilder
     private func proceduralFace(index: Int) -> some View {
-        let avatarIndex = index % 6
+        let avatarIndex = abs(index) % Self.cartoonFaceCount
         ZStack {
             // Base head circle
             Circle()

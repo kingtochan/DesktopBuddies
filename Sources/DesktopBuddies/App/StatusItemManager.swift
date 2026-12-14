@@ -5,14 +5,14 @@ import SwiftUI
 @MainActor
 public final class StatusItemManager: NSObject, NSMenuDelegate {
     public static let shared = StatusItemManager()
-    
+
     private var statusItem: NSStatusItem?
     private var settingsWindowController: NSWindowController?
-    
+
     private override init() {
         super.init()
     }
-    
+
     public func setup() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
@@ -24,145 +24,184 @@ public final class StatusItemManager: NSObject, NSMenuDelegate {
             }
             button.toolTip = "Desktop Buddies"
         }
-        
+
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
         self.statusItem = item
     }
-    
+
     // Dynamically rebuild the menu each time it opens
     public func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        
-        let count = BuddyManager.shared.buddies.count
-        let header = NSMenuItem(title: "Desktop Buddies (\(count) active)", action: nil, keyEquivalent: "")
+        let manager = BuddyManager.shared
+
+        let count = manager.buddies.count
+        let header = NSMenuItem(title: "Desktop Buddies — \(count) \(count == 1 ? "buddy" : "buddies")", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
-        
-        menu.addItem(NSMenuItem.separator())
-        
-        let addBuddyItem = NSMenuItem(title: "Add New Buddy", action: #selector(handleAddBuddy), keyEquivalent: "n")
-        addBuddyItem.target = self
-        menu.addItem(addBuddyItem)
-        
-        let uploadFaceItem = NSMenuItem(title: "Upload Face Photo...", action: #selector(handleUploadFace), keyEquivalent: "")
-        uploadFaceItem.target = self
-        menu.addItem(uploadFaceItem)
-        
-        let settingsItem = NSMenuItem(title: "Buddy Manager & Settings...", action: #selector(handleOpenSettings), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-        
-        menu.addItem(NSMenuItem.separator())
-        
+        menu.addItem(.separator())
+
+        menu.addItem(item("Add New Buddy", symbol: "person.badge.plus", action: #selector(handleAddBuddy), key: "n"))
+
+        // One submenu per buddy for photo, name and actions.
+        for buddy in manager.buddies {
+            let buddyItem = NSMenuItem(title: buddy.displayName, action: nil, keyEquivalent: "")
+            buddyItem.image = symbol(buddy.faceImagePath != nil ? "person.crop.circle.fill" : "person.crop.circle")
+            buddyItem.submenu = submenu(for: buddy, canRemove: count > 1)
+            menu.addItem(buddyItem)
+        }
+
+        menu.addItem(item("Buddy Manager…", symbol: "slider.horizontal.3", action: #selector(handleOpenSettings), key: ","))
+        menu.addItem(.separator())
+
         // Display Layer Submenu
         let layerSubmenu = NSMenu()
-        let floatItem = NSMenuItem(title: "Float Over All Windows", action: #selector(handleSetFloating), keyEquivalent: "")
-        floatItem.target = self
-        floatItem.state = BuddyManager.shared.windowLevel == .floating ? .on : .off
-        layerSubmenu.addItem(floatItem)
-        
-        let desktopItem = NSMenuItem(title: "On Desktop Wallpaper", action: #selector(handleSetDesktop), keyEquivalent: "")
-        desktopItem.target = self
-        desktopItem.state = BuddyManager.shared.windowLevel == .desktop ? .on : .off
-        layerSubmenu.addItem(desktopItem)
-        
+        for level in BuddyWindowLevel.allCases {
+            let levelItem = item(level.rawValue, action: #selector(handleSetLevel(_:)))
+            levelItem.representedObject = level.rawValue
+            levelItem.state = manager.windowLevel == level ? .on : .off
+            layerSubmenu.addItem(levelItem)
+        }
         let layerParent = NSMenuItem(title: "Display Layer", action: nil, keyEquivalent: "")
+        layerParent.image = symbol("square.3.layers.3d")
         layerParent.submenu = layerSubmenu
         menu.addItem(layerParent)
-        
-        // Sound toggle
-        let soundItem = NSMenuItem(
-            title: SoundManager.shared.isMuted ? "Unmute Sound Effects" : "Mute Sound Effects",
-            action: #selector(handleToggleSound),
-            keyEquivalent: ""
-        )
-        soundItem.target = self
+
+        let soundItem = item("Sound Effects", symbol: "speaker.wave.2", action: #selector(handleToggleSound))
+        soundItem.state = SoundManager.shared.isMuted ? .off : .on
         menu.addItem(soundItem)
-        
-        menu.addItem(NSMenuItem.separator())
-        
-        let wakeAllItem = NSMenuItem(title: "Wake All", action: #selector(handleWakeAll), keyEquivalent: "")
-        wakeAllItem.target = self
-        menu.addItem(wakeAllItem)
-        
-        let sleepAllItem = NSMenuItem(title: "Put All to Sleep", action: #selector(handleSleepAll), keyEquivalent: "")
-        sleepAllItem.target = self
-        menu.addItem(sleepAllItem)
-        
-        let resetItem = NSMenuItem(title: "Reset Positions to Bottom", action: #selector(handleResetPositions), keyEquivalent: "r")
-        resetItem.target = self
-        menu.addItem(resetItem)
-        
-        menu.addItem(NSMenuItem.separator())
-        
-        let quitItem = NSMenuItem(title: "Quit Desktop Buddies", action: #selector(handleQuit), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
+
+        menu.addItem(.separator())
+        menu.addItem(item("Wake All", symbol: "sun.max", action: #selector(handleWakeAll)))
+        menu.addItem(item("Put All to Sleep", symbol: "moon.zzz", action: #selector(handleSleepAll)))
+        menu.addItem(item("Line Up at Bottom", symbol: "person.3", action: #selector(handleResetPositions), key: "r"))
+        menu.addItem(.separator())
+        menu.addItem(item("Quit Desktop Buddies", action: #selector(handleQuit), key: "q"))
     }
-    
-    // MARK: - Actions
-    
-    @objc private func handleAddBuddy() {
-        BuddyManager.shared.addBuddy()
-    }
-    
-    @objc private func handleUploadFace() {
-        if let firstBuddy = BuddyManager.shared.buddies.first {
-            if let photoURL = FaceStorage.shared.promptUserForPhoto() {
-                BuddyManager.shared.setFacePhoto(id: firstBuddy.id, imageURL: photoURL)
-            }
-        } else {
-            handleOpenSettings()
+
+    private func submenu(for buddy: Buddy, canRemove: Bool) -> NSMenu {
+        let sub = NSMenu()
+        let status = NSMenuItem(title: buddy.state.displayName, action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        sub.addItem(status)
+        sub.addItem(.separator())
+
+        func add(_ title: String, _ symbolName: String, _ action: Selector) {
+            let entry = item(title, symbol: symbolName, action: action)
+            entry.representedObject = buddy.id
+            sub.addItem(entry)
         }
+
+        add(buddy.faceImagePath == nil ? "Upload Face Photo…" : "Change Face Photo…", "photo.badge.plus", #selector(handleChoosePhoto(_:)))
+        if buddy.faceImagePath != nil {
+            add("Use Cartoon Face", "face.smiling", #selector(handleRemovePhoto(_:)))
+        } else {
+            add("Next Cartoon Face", "arrow.triangle.2.circlepath", #selector(handleNextFace(_:)))
+        }
+        add("Rename…", "pencil", #selector(handleRename(_:)))
+        sub.addItem(.separator())
+        add("Dance & Cheer", "sparkles", #selector(handleCheer(_:)))
+        add(buddy.state == .sleeping ? "Wake Up" : "Take a Nap",
+            buddy.state == .sleeping ? "sun.max" : "moon.zzz",
+            #selector(handleToggleSleep(_:)))
+        if canRemove {
+            sub.addItem(.separator())
+            add("Remove…", "trash", #selector(handleRemove(_:)))
+        }
+        return sub
     }
-    
-    @objc public func handleOpenSettings() {
-        if let controller = settingsWindowController, let window = controller.window {
+
+    private func item(_ title: String, symbol symbolName: String? = nil, action: Selector, key: String = "") -> NSMenuItem {
+        let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        entry.target = self
+        if let symbolName { entry.image = symbol(symbolName) }
+        return entry
+    }
+
+    private func symbol(_ name: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    }
+
+    private func buddyId(from sender: NSMenuItem) -> UUID? {
+        sender.representedObject as? UUID
+    }
+
+    // MARK: - Settings Window
+
+    public func openSettings() {
+        if let window = settingsWindowController?.window {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
-        
+
         let hostingController = NSHostingController(rootView: SettingsWindow())
         let window = NSWindow(contentViewController: hostingController)
-        window.title = "Desktop Buddies Manager"
+        window.title = "Buddy Manager"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        // Programmatic NSWindows default to release-on-close, which over-releases
+        // under ARC when the controller still holds the window and it is reopened.
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 620, height: 700))
         window.center()
         window.setFrameAutosaveName("DesktopBuddiesSettingsWindow")
-        
+
         let controller = NSWindowController(window: window)
         self.settingsWindowController = controller
         controller.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
-    
-    @objc private func handleSetFloating() {
-        BuddyManager.shared.windowLevel = .floating
+
+    // MARK: - Actions
+
+    @objc private func handleAddBuddy() { BuddyManager.shared.addBuddy() }
+    @objc private func handleOpenSettings() { openSettings() }
+
+    @objc private func handleChoosePhoto(_ sender: NSMenuItem) {
+        guard let id = buddyId(from: sender) else { return }
+        BuddyActions.choosePhoto(for: id)
     }
-    
-    @objc private func handleSetDesktop() {
-        BuddyManager.shared.windowLevel = .desktop
+
+    @objc private func handleRemovePhoto(_ sender: NSMenuItem) {
+        guard let id = buddyId(from: sender) else { return }
+        BuddyManager.shared.removeFacePhoto(id: id)
     }
-    
-    @objc private func handleToggleSound() {
-        SoundManager.shared.isMuted.toggle()
+
+    @objc private func handleNextFace(_ sender: NSMenuItem) {
+        guard let id = buddyId(from: sender) else { return }
+        BuddyManager.shared.cycleCartoonFace(id: id)
     }
-    
-    @objc private func handleWakeAll() {
-        BuddyManager.shared.setAllSleep(false)
+
+    @objc private func handleRename(_ sender: NSMenuItem) {
+        guard let id = buddyId(from: sender) else { return }
+        BuddyActions.rename(id: id)
     }
-    
-    @objc private func handleSleepAll() {
-        BuddyManager.shared.setAllSleep(true)
+
+    @objc private func handleCheer(_ sender: NSMenuItem) {
+        guard let id = buddyId(from: sender) else { return }
+        BuddyManager.shared.cheer(id: id)
     }
-    
-    @objc private func handleResetPositions() {
-        BuddyManager.shared.resetAllPositions()
+
+    @objc private func handleToggleSleep(_ sender: NSMenuItem) {
+        guard let id = buddyId(from: sender) else { return }
+        BuddyManager.shared.toggleSleep(id: id)
     }
-    
-    @objc private func handleQuit() {
-        NSApplication.shared.terminate(nil)
+
+    @objc private func handleRemove(_ sender: NSMenuItem) {
+        guard let id = buddyId(from: sender) else { return }
+        BuddyActions.confirmRemove(id: id)
     }
+
+    @objc private func handleSetLevel(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let level = BuddyWindowLevel(rawValue: raw) else { return }
+        BuddyManager.shared.windowLevel = level
+    }
+
+    @objc private func handleToggleSound() { SoundManager.shared.isMuted.toggle() }
+    @objc private func handleWakeAll() { BuddyManager.shared.setAllSleep(false) }
+    @objc private func handleSleepAll() { BuddyManager.shared.setAllSleep(true) }
+    @objc private func handleResetPositions() { BuddyManager.shared.resetAllPositions() }
+    @objc private func handleQuit() { NSApplication.shared.terminate(nil) }
 }

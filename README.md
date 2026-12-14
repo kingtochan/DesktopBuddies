@@ -23,9 +23,9 @@ A native macOS desktop companion app designed specifically for **Apple Silicon (
 - 🪟 **Display Layer Modes**:
   - **Float Above Windows**: Buddies walk right over your browser, code editor, and documents.
   - **On Desktop Wallpaper**: Buddies walk behind open windows directly on your desktop wallpaper.
-- 🔊 **Subtle macOS System Sounds**: Gentle audio feedback (Pop, Tink, Bottle, Basso, Hero) on pokes, drops, and cheers (can be muted anytime).
+- 🔊 **Subtle macOS System Sounds**: Gentle audio feedback (Pop, Tink, Bottle, Purr, Hero) on pokes, drops, and cheers (can be muted anytime).
 - 🧭 **Menu Bar Status Item**: Discreet control center in your macOS menu bar (top right) to spawn new companions, wake/sleep all, adjust settings, or quit.
-- ⚙️ **Buddy Manager Window**: Visual roster to customize names, shirt colors, scales, and photos in one place.
+- ⚙️ **Buddy Manager Window**: Live, animated roster to rename buddies, pick shirt colors (or any custom color), resize, and set photos — just drop an image onto a buddy's preview.
 - 💾 **Persistent**: All buddies, customized photos, shirt colors, scales, and positions are automatically saved to `~/Library/Application Support/DesktopBuddies/`.
 
 ---
